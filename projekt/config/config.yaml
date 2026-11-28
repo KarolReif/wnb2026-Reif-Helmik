@@ -9,6 +9,10 @@ dart_id_col: 1
 dart_seq_col: 2
 dart_snp_col: 11
 dart_genotype_start_col: 26
+dart_callrate_col: 12
+dart_repavg_col: 25
+min_call_rate: 0.90
+min_rep_avg: 0.95
 # Parametry BLAST
 blast_evalue: 1e-10
 blast_max_target_seqs: 1
