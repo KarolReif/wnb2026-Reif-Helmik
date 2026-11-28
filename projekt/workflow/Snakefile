@@ -4,8 +4,10 @@ OUT = config["output_dir"]
 rule all:
     input:
         f"{OUT}/04_vcf/final.vcf",
+        f"{OUT}/04_vcf/final_jakosc.vcf",
         "raport/statystyki.md",
-        "raport/walidacja.md"
+        "raport/walidacja.md",
+        "raport/jakosc_dart.md"
 
 # --- Etap 1: ekstrakcja danych z pliku DArT ---
 rule extract_probes:
@@ -241,8 +243,6 @@ rule generuj_walidacje:
         genome = config["genome_fasta"]
     output:
         "raport/walidacja.md"
-    conda:
-        "envs/vcf.yaml"
     shell:
         """
         mkdir -p raport
@@ -302,4 +302,34 @@ rule generuj_walidacje:
         echo '```' >> {output}
         echo "$ALIGN_STATS" >> {output}
         echo '```' >> {output}
+        """
+
+rule filtruj_jakosc_dart:
+    input:
+        csv = config["dart_csv"],
+        vcf = f"{OUT}/04_vcf/final.vcf"
+    output:
+        vcf_jakosc = f"{OUT}/04_vcf/final_jakosc.vcf",
+        raport = "raport/jakosc_dart.md"
+    params:
+        start = config["dart_data_start_row"],
+        kol1 = config["dart_callrate_col"],
+        kol2 = config["dart_repavg_col"],
+        prog1 = config["min_call_rate"],
+        prog2 = config["min_rep_avg"]
+    log:
+        "logs/filtruj_jakosc_dart.log"
+    shell:
+        """
+        mkdir -p raport
+
+        gawk -v FPAT='([^,]+)|("[^"]+")' 'NR>={params.start} {{ gsub(/"/, "", ${params.kol1}); gsub(/,/, ".", ${params.kol1}); gsub(/"/, "", ${params.kol2}); gsub(/,/, ".", ${params.kol2}); if ((${params.kol1}+0) >= {params.prog1} && (${params.kol2}+0) >= {params.prog2}) ok[$1]=1 }} END {{ for (id in ok) print id }}' {input.csv} > {OUT}/04_vcf/pass_ids.txt 2> {log}
+
+        awk -F',' 'NR>={params.start} {{ gsub(/"/, "", ${params.kol1}); gsub(/"/, "", ${params.kol2}); if (${params.kol1} >= {params.prog1} && ${params.kol2} >= {params.prog2}) ok[$1]=1 }} END {{ for (id in ok) print id }}' {input.csv} > {OUT}/04_vcf/pass_ids.txt 2> {log}
+
+        awk -F'\t' 'NR==FNR {{ ok[$1]=1; next }} /^#/ {{ print; next }} $3 in ok' {OUT}/04_vcf/pass_ids.txt {input.vcf} > {output.vcf_jakosc} 2>> {log}
+
+        echo "# Rozszerzenie: Filtrowanie po jakości markera DArT" > {output.raport}
+        echo "- Warianty przed filtrem: $(grep -vc '^#' {input.vcf})" >> {output.raport}
+        echo "- Warianty po filtrze (CallRate >= {params.prog1}, RepAvg >= {params.prog2}): $(grep -vc '^#' {output.vcf_jakosc})" >> {output.raport}
         """
